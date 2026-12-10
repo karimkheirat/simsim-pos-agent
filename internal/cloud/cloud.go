@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime"
 	"time"
 )
 
@@ -18,12 +19,12 @@ const defaultTimeout = 10 * time.Second
 
 // Endpoint paths, kept centralized so contract drift is one-line obvious.
 const (
-	pathPair            = "/api/pos-agent/pair"
-	pathHeartbeat       = "/api/pos-agent/heartbeat"
-	pathUnpair          = "/api/pos-agent/unpair"
-	pathPrintVerified   = "/api/pos-agent/print-verified"
-	pathScalePLUFile    = "/api/pos-agent/scale-plu-file"
-	pathReleaseLatest   = "/api/pos-agent/release/latest"
+	pathPair          = "/api/pos-agent/pair"
+	pathHeartbeat     = "/api/pos-agent/heartbeat"
+	pathUnpair        = "/api/pos-agent/unpair"
+	pathPrintVerified = "/api/pos-agent/print-verified"
+	pathScalePLUFile  = "/api/pos-agent/scale-plu-file"
+	pathReleaseLatest = "/api/pos-agent/release/latest"
 )
 
 // Client speaks to the cloud's /api/pos-agent/* endpoints. The zero value
@@ -110,7 +111,13 @@ func (c *Client) FetchScalePLUFile(ctx context.Context, token string) (*ScalePLU
 // The self-updater polls this once per release_check_seconds.
 func (c *Client) LatestRelease(ctx context.Context) (*ReleaseInfo, error) {
 	var data ReleaseInfo
-	if err := c.do(ctx, http.MethodGet, pathReleaseLatest, "", nil, &data); err != nil {
+	path := pathReleaseLatest
+	if runtime.GOARCH == "386" {
+		// The 32-bit (Windows 7) helper must self-update to the 32-bit
+		// build, never the 64-bit one.
+		path += "?arch=386"
+	}
+	if err := c.do(ctx, http.MethodGet, path, "", nil, &data); err != nil {
 		return nil, err
 	}
 	return &data, nil

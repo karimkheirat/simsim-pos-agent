@@ -37,10 +37,17 @@ PrivilegesRequired=admin
 ; Inno Setup 6.3+ deprecated "x64"; "x64os" is the explicit identifier
 ; for "64-bit Windows OS" (vs "x64compatible" which would also accept
 ; 32-bit Windows on 64-bit-capable hardware — not what we want).
+#ifdef Win7
+; Windows 7 / 32-bit build (/DWin7=1): no architecture restriction, Go 1.20
+; binaries from build386\. Named so the 64-bit download lookup never matches it.
+OutputDir=..\build\installer
+OutputBaseFilename=simsim-pos-agent-win7-setup-{#AppVersion}
+#else
 ArchitecturesAllowed=x64os
 ArchitecturesInstallIn64BitMode=x64os
 OutputDir=..\build\installer
 OutputBaseFilename=simsim-pos-agent-setup-{#AppVersion}
+#endif
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -61,8 +68,13 @@ Name: "english"; MessagesFile: "compiler:Default.isl,lang\en.isl"
 ; Both binaries land under {app}\bin so {app} stays clean for any future
 ; data subfolders. ignoreversion: always copy, never compare timestamps —
 ; the build always produces a fresh binary, no need to preserve disk copy.
+#ifdef Win7
+Source: "..\build386\agent.exe";    DestDir: "{app}\bin"; Flags: ignoreversion
+Source: "..\build386\agentctl.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
+#else
 Source: "..\build\agent.exe";    DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "..\build\agentctl.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
+#endif
 
 [Dirs]
 ; Data dirs the service writes, created here (as admin) so the icacls

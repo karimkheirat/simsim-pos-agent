@@ -3,7 +3,7 @@ package updater
 import (
 	"encoding/json"
 	"fmt"
-	"log/slog"
+	slog "github.com/karimkheirat/simsim-pos-agent/internal/slogx"
 	"os"
 	"time"
 )

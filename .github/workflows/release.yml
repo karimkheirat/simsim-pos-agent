@@ -69,6 +69,27 @@ jobs:
           go build -ldflags "-X main.Version=${{ steps.version.outputs.version }}" -o build/agentctl.exe ./cmd/agentctl
           ls -l build/
 
+      # Windows 7 / 32-bit build. Go 1.21+ does not run on Windows 7, so this
+      # one is built with Go 1.20.14 (the last that does) against go.win7.mod
+      # (same code, `go 1.20`). Installed beside the main Go, not instead.
+      - name: Setup Go 1.20 (Windows 7 build)
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+          cache: false
+
+      - name: Build Windows 7 binaries (386)
+        shell: bash
+        env:
+          GOOS: windows
+          GOARCH: '386'
+          CGO_ENABLED: '0'
+        run: |
+          go version
+          go build -modfile=go.win7.mod -ldflags "-X main.Version=${{ steps.version.outputs.version }}" -o build386/agent.exe ./cmd/agent
+          go build -modfile=go.win7.mod -ldflags "-X main.Version=${{ steps.version.outputs.version }}" -o build386/agentctl.exe ./cmd/agentctl
+          ls -l build386/
+
       # Chocolatey is pre-installed on windows-latest. innosetup package
       # lays iscc.exe at C:\Program Files (x86)\Inno Setup 6\ — same
       # path as a manual desktop install, so the next step's iscc
@@ -88,6 +109,14 @@ jobs:
           MSYS_NO_PATHCONV: '1'
         run: |
           "/c/Program Files (x86)/Inno Setup 6/iscc.exe" /Q installer/installer.iss /DAppVersion=${{ steps.version.outputs.version }}
+          ls -l build/installer/
+
+      - name: Compile Windows 7 installer
+        shell: bash
+        env:
+          MSYS_NO_PATHCONV: '1'
+        run: |
+          "/c/Program Files (x86)/Inno Setup 6/iscc.exe" /Q installer/installer.iss /DAppVersion=${{ steps.version.outputs.version }} /DWin7=1
           ls -l build/installer/
 
       # Code signing — only runs if the secret is present. Pattern:
@@ -150,6 +179,15 @@ jobs:
           fi
           printf '%s' "$SUM" > "build/release/${NAME}.sha256"
           echo "name=${NAME}" >> "$GITHUB_OUTPUT"
+          NAME386="simsim-pos-agent_${VERSION}_windows_386.exe"
+          cp build386/agent.exe "build/release/${NAME386}"
+          SUM386="$(sha256sum "build/release/${NAME386}" | cut -d' ' -f1 | tr 'A-F' 'a-f')"
+          if ! [[ "$SUM386" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "bad sha256 (386): '$SUM386'" >&2
+            exit 1
+          fi
+          printf '%s' "$SUM386" > "build/release/${NAME386}.sha256"
+          echo "name386=${NAME386}" >> "$GITHUB_OUTPUT"
           ls -l build/release/
           echo "sha256: $SUM"
 
@@ -176,5 +214,8 @@ jobs:
             build/installer/simsim-pos-agent-setup-${{ steps.version.outputs.version }}.exe
             build/release/${{ steps.agent_asset.outputs.name }}
             build/release/${{ steps.agent_asset.outputs.name }}.sha256
+            build/installer/simsim-pos-agent-win7-setup-${{ steps.version.outputs.version }}.exe
+            build/release/${{ steps.agent_asset.outputs.name386 }}
+            build/release/${{ steps.agent_asset.outputs.name386 }}.sha256
           draft: false
           make_latest: true

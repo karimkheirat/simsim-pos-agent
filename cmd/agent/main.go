@@ -9,8 +9,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	slog "github.com/karimkheirat/simsim-pos-agent/internal/slogx"
 	"io"
-	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -34,7 +34,7 @@ import (
 // Version is the build-injected version string. The "dev" default
 // applies to local `go build` invocations; release builds set it via
 //
-//   go build -ldflags "-X main.Version=0.3.0" ...
+//	go build -ldflags "-X main.Version=0.3.0" ...
 //
 // It is the single source of truth for agent version reporting:
 // /health and /status responses, heartbeat payloads, log fields, and

@@ -2,8 +2,8 @@ package service
 
 import (
 	"errors"
+	slog "github.com/karimkheirat/simsim-pos-agent/internal/slogx"
 	"io"
-	"log/slog"
 	"sync"
 	"testing"
 	"time"
@@ -22,9 +22,9 @@ type fakeService struct {
 	uninstallErr error
 }
 
-func (f *fakeService) Run() error                   { return nil }
-func (f *fakeService) Start() error                 { return nil }
-func (f *fakeService) Restart() error               { return nil }
+func (f *fakeService) Run() error     { return nil }
+func (f *fakeService) Start() error   { return nil }
+func (f *fakeService) Restart() error { return nil }
 func (f *fakeService) Install() error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
