@@ -3,8 +3,8 @@ package heartbeat
 import (
 	"context"
 	"encoding/json"
+	slog "github.com/karimkheirat/simsim-pos-agent/internal/slogx"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"sync"

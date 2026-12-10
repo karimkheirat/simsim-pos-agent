@@ -18,7 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
+	slog "github.com/karimkheirat/simsim-pos-agent/internal/slogx"
 	"time"
 
 	// kardianos/service pinned to v1.1.0 to maintain the Go 1.22 floor;

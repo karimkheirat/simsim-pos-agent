@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"log/slog"
+	slog "github.com/karimkheirat/simsim-pos-agent/internal/slogx"
 	"net/http"
 	"net/http/httptest"
 	"os"

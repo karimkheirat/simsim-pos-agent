@@ -21,7 +21,7 @@ package heartbeat
 import (
 	"context"
 	"errors"
-	"log/slog"
+	slog "github.com/karimkheirat/simsim-pos-agent/internal/slogx"
 	"runtime"
 	"time"
 

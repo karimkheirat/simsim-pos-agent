@@ -2,7 +2,7 @@ package escpos
 
 import (
 	"fmt"
-	"log/slog"
+	slog "github.com/karimkheirat/simsim-pos-agent/internal/slogx"
 	"sync"
 )
 

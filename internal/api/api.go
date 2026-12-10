@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
+	slog "github.com/karimkheirat/simsim-pos-agent/internal/slogx"
 	"net"
 	"net/http"
 	"sync"
@@ -19,9 +19,9 @@ import (
 
 // Default Config values, exposed only in the New constructor's defaulting.
 const (
-	defaultIdempotencyTTL            = 24 * time.Hour
-	defaultIdempotencySweepInterval  = 5 * time.Minute
-	defaultShutdownTimeout           = 5 * time.Second
+	defaultIdempotencyTTL           = 24 * time.Hour
+	defaultIdempotencySweepInterval = 5 * time.Minute
+	defaultShutdownTimeout          = 5 * time.Second
 )
 
 // Config carries the runtime parameters New needs to assemble a Server.
