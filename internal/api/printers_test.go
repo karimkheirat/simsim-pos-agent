@@ -12,7 +12,7 @@ import (
 	"github.com/karimkheirat/simsim-pos-agent/internal/printer"
 )
 
-func printerTestConfig(list func() ([]printer.Installed, error), choose func(string) error) Config {
+func printerTestConfig(list func() ([]printer.Installed, error), choose func(PrinterChoice) error) Config {
 	return Config{
 		ListenAddr:               "127.0.0.1:0",
 		AllowedOrigins:           []string{"https://allowed.example"},
@@ -54,7 +54,7 @@ func TestPrinters_UnavailableWithoutAListing(t *testing.T) {
 
 func TestChoosePrinter_TakesOnlyAListedPrinter(t *testing.T) {
 	chosen := ""
-	choose := func(n string) error { chosen = n; return nil }
+	choose := func(c PrinterChoice) error { chosen = c.Name; return nil }
 	_, ts := newTestServerWith(t, &fakePrinter{name: "x", reachable: true}, printerTestConfig(twoPrinters, choose))
 
 	resp := authPost(t, ts, "/printer", strings.NewReader(`{"name":"AnyDesk Printer"}`))
@@ -78,7 +78,7 @@ func TestChoosePrinter_TakesOnlyAListedPrinter(t *testing.T) {
 }
 
 func TestChoosePrinter_SaysWhenItCannotWrite(t *testing.T) {
-	choose := func(string) error { return errors.New("disk full") }
+	choose := func(PrinterChoice) error { return errors.New("disk full") }
 	_, ts := newTestServerWith(t, &fakePrinter{name: "x", reachable: true}, printerTestConfig(twoPrinters, choose))
 	resp := authPost(t, ts, "/printer", strings.NewReader(`{"name":"XP-420B"}`))
 	defer resp.Body.Close()
@@ -96,5 +96,38 @@ func TestPrinters_RequireAuth(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("status %d", resp.StatusCode)
+	}
+}
+
+func TestPrinters_SaysThePaperAndTheLanguageInUse(t *testing.T) {
+	cfg := printerTestConfig(twoPrinters, nil)
+	cfg.PaperWidthMM, cfg.ReceiptPrinterLanguage = 58, "tspl"
+	_, ts := newTestServerWith(t, &fakePrinter{name: "XP-420B", reachable: true}, cfg)
+	resp := authGet(t, ts, "/printers")
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if !strings.Contains(string(b), `"paper_width_mm":58`) || !strings.Contains(string(b), `"language":"tspl"`) {
+		t.Fatalf("body %s", b)
+	}
+}
+
+func TestChoosePrinter_TakesThePaperAndTheLanguage(t *testing.T) {
+	var got PrinterChoice
+	calls := 0
+	choose := func(c PrinterChoice) error { got = c; calls++; return nil }
+	_, ts := newTestServerWith(t, &fakePrinter{name: "x", reachable: true}, printerTestConfig(twoPrinters, choose))
+
+	resp := authPost(t, ts, "/printer", strings.NewReader(`{"name":"XP-420B","paper_width_mm":58,"language":"tspl"}`))
+	resp.Body.Close()
+	if resp.StatusCode != 200 || got != (PrinterChoice{Name: "XP-420B", PaperWidthMM: 58, Language: "tspl"}) {
+		t.Fatalf("status %d got %+v", resp.StatusCode, got)
+	}
+
+	for _, body := range []string{`{"name":"XP-420B","paper_width_mm":72}`, `{"name":"XP-420B","language":"zpl"}`} {
+		resp = authPost(t, ts, "/printer", strings.NewReader(body))
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest || calls != 1 {
+			t.Fatalf("%s: status %d calls %d", body, resp.StatusCode, calls)
+		}
 	}
 }

@@ -550,6 +550,8 @@ func buildRuntime(cfg config.Config, logger *slog.Logger, updateStatus func() an
 			Secrets:  secStore,
 			Logger:   logger,
 			DestPath: scalesync.DefaultPLUFilePath(),
+			// A scale connected before 0.3.19 reads the folder it had then.
+			AlsoPaths: scalesync.AlsoPLUFilePaths(),
 			Interval: time.Duration(cfg.ScaleSyncSeconds) * time.Second,
 		}
 	} else {

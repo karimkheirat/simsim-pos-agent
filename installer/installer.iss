@@ -85,6 +85,7 @@ Name: "{commonappdata}\Simsim\POSAgent"
 Name: "{commonappdata}\Simsim\POSAgent\logs"
 Name: "{commonappdata}\Simsim\POSAgent\update"
 Name: "{commonappdata}\Simsim\balance"
+Name: "{commonappdata}\Molshi\balance"
 
 [Run]
 ; Post-install sequence (AG5):
@@ -126,7 +127,8 @@ Filename: "{app}\bin\agent.exe"; Parameters: "service install"; \
 ;     and agent.exe.new -> agent.exe here (POS_AGENT_SPEC.md 9.5);
 ;   - {commonappdata}\Simsim\POSAgent — config.json + secrets.dat (read;
 ;     secrets.dat also deleted on a cloud 401), logs\agent.log, update\;
-;   - {commonappdata}\Simsim\balance — the scale PLU file (PLU.txt).
+;   - {commonappdata}\Molshi\balance — the scale PLU file (PLU.txt), and
+;     {commonappdata}\Simsim\balance, the folder it had before 0.3.19.
 ; (OI)(CI) also propagates to files already there, e.g. an agent.log or
 ; PLU.txt created by the old LocalService identity. Inno does not check
 ; icacls' exit code; the grants are idempotent on reinstall.
@@ -138,6 +140,9 @@ Filename: "{sys}\icacls.exe"; \
   Flags: runhidden waituntilterminated
 Filename: "{sys}\icacls.exe"; \
   Parameters: """{commonappdata}\Simsim\balance"" /grant ""NT SERVICE\SimsimPOSAgent:(OI)(CI)M"""; \
+  Flags: runhidden waituntilterminated
+Filename: "{sys}\icacls.exe"; \
+  Parameters: """{commonappdata}\Molshi\balance"" /grant ""NT SERVICE\SimsimPOSAgent:(OI)(CI)M"""; \
   Flags: runhidden waituntilterminated
 
 ; Step 3: start it.
