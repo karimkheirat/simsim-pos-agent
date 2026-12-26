@@ -92,10 +92,10 @@ type Config struct {
 	// answers 503 PRINTER_LIST_UNAVAILABLE.
 	ListPrinters func() ([]printer.Installed, error)
 
-	// ChooseReceiptPrinter records the receipt printer the shop picked in the
+	// ChooseReceiptPrinter records the receipt printer (and its settings) the shop picked in the
 	// web app's first setup and restarts the agent so it is used. Nil → POST
 	// /printer answers 503 PRINTER_CHOICE_UNAVAILABLE.
-	ChooseReceiptPrinter func(name string) error
+	ChooseReceiptPrinter func(choice PrinterChoice) error
 
 	// Scale is the store's label scale for PLU sync (POST
 	// /scale/sync-plu). Wired as a Config field rather than a third

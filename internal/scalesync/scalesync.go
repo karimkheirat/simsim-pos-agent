@@ -58,7 +58,13 @@ const (
 // retailers ("path_hint" in the scale-plu-file response). It is a
 // product-facing contract — DO NOT derive it from %ProgramData% or
 // otherwise change it without a coordinated cloud/web release.
-const WindowsPLUFilePath = `C:\ProgramData\Simsim\balance\PLU.txt`
+const WindowsPLUFilePath = `C:\ProgramData\Molshi\balance\PLU.txt`
+
+// WindowsPLUFilePathBefore is where the file was until 0.3.19. A scale
+// connected before then has its software reading this one, so both files are
+// kept, each on its own: this one must never stop because the other cannot be
+// written.
+const WindowsPLUFilePathBefore = `C:\ProgramData\Simsim\balance\PLU.txt`
 
 // DefaultPLUFilePath returns the platform destination for the mirrored
 // PLU file: the literal retailer-facing path on Windows, a repo-local
@@ -68,6 +74,15 @@ func DefaultPLUFilePath() string {
 		return WindowsPLUFilePath
 	}
 	return "./balance/PLU.txt"
+}
+
+// AlsoPLUFilePaths returns the other places the same file is kept in: the
+// folder it had before, on Windows; none elsewhere.
+func AlsoPLUFilePaths() []string {
+	if runtime.GOOS == "windows" {
+		return []string{WindowsPLUFilePathBefore}
+	}
+	return nil
 }
 
 // Loop is the periodic scale-PLU-file mirror. Construct via the public
@@ -81,6 +96,10 @@ type Loop struct {
 	// wiring passes DefaultPLUFilePath(); tests point into a temp dir.
 	DestPath string
 
+	// AlsoPaths are further places the same content is mirrored to, each
+	// under the same write discipline (AlsoPLUFilePaths in production).
+	AlsoPaths []string
+
 	// Interval is the paired-state poll cadence. Zero means
 	// defaultInterval (5min). Tests typically pass 50ms.
 	Interval time.Duration
@@ -89,9 +108,20 @@ type Loop struct {
 	// Zero means defaultUnpairedRecheckInterval (60s).
 	UnpairedRecheckInterval time.Duration
 
-	// lastSHA256 is the hex digest of the last content written (or
-	// found on disk at startup). Guards against redundant rewrites.
-	lastSHA256 string
+	// lastSHA256 is the hex digest of the last content written to each path
+	// (or found there at startup). Guards against redundant rewrites.
+	lastSHA256 map[string]string
+}
+
+func (l *Loop) paths() []string {
+	return append([]string{l.DestPath}, l.AlsoPaths...)
+}
+
+func (l *Loop) remember(path, sha string) {
+	if l.lastSHA256 == nil {
+		l.lastSHA256 = map[string]string{}
+	}
+	l.lastSHA256[path] = sha
 }
 
 // Run blocks until ctx is canceled. Seeds the dedupe hash from any
@@ -128,18 +158,20 @@ func (l *Loop) Run(ctx context.Context) {
 	}
 }
 
-// seedFromDisk initializes lastSHA256 from the existing PLU file so an
+// seedFromDisk initializes lastSHA256 from the existing PLU files so an
 // agent restart doesn't rewrite an unchanged file (and doesn't trip
 // retailer-side file watchers). A missing/unreadable file just leaves
 // the hash empty — the first fetched content will be written.
 func (l *Loop) seedFromDisk() {
-	raw, err := os.ReadFile(l.DestPath)
-	if err != nil {
-		return
+	for _, path := range l.paths() {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		l.remember(path, hashHex(raw))
+		l.Logger.Debug("scalesync: seeded dedupe hash from existing file",
+			"path", path, "bytes", len(raw), "sha256", l.lastSHA256[path])
 	}
-	l.lastSHA256 = hashHex(raw)
-	l.Logger.Debug("scalesync: seeded dedupe hash from existing file",
-		"path", l.DestPath, "bytes", len(raw), "sha256", l.lastSHA256)
 }
 
 // tick performs one poll+mirror attempt. Returns paired==true if
@@ -180,7 +212,7 @@ func (l *Loop) tick(ctx context.Context) bool {
 }
 
 // process validates one fetched response and mirrors its content to
-// DestPath under the package's write discipline.
+// every path under the package's write discipline.
 func (l *Loop) process(resp *cloud.ScalePLUFileResponse) {
 	if resp.Format != cloud.ScalePLUFileFormat {
 		l.Logger.Warn("scalesync: unknown PLU file format; skipping write (agent update needed?)",
@@ -192,7 +224,7 @@ func (l *Loop) process(resp *cloud.ScalePLUFileResponse) {
 			"encoding", resp.Encoding, "want", cloud.ScalePLUFileEncoding)
 		return
 	}
-	if resp.PathHint != "" && resp.PathHint != WindowsPLUFilePath {
+	if resp.PathHint != "" && resp.PathHint != WindowsPLUFilePath && resp.PathHint != WindowsPLUFilePathBefore {
 		// The web UI tells retailers where the file lives; if the cloud
 		// ever changes the hint, agent and UI must move in lockstep.
 		l.Logger.Warn("scalesync: cloud path_hint differs from agent destination",
@@ -210,39 +242,15 @@ func (l *Loop) process(resp *cloud.ScalePLUFileResponse) {
 		return
 	}
 
-	// Dedupe: identical content already on disk → nothing to do. The
-	// file-exists check heals the case where someone deleted PLU.txt
-	// between ticks — the hash matches but the file must come back.
-	if gotSHA == l.lastSHA256 && fileExists(l.DestPath) {
-		l.Logger.Debug("scalesync: content unchanged; skipping write",
-			"sha256", gotSHA, "entry_count", resp.EntryCount)
+	wrote := false
+	for _, path := range l.paths() {
+		if l.place(path, encoded, gotSHA, resp) {
+			wrote = true
+		}
+	}
+	if !wrote {
 		return
 	}
-
-	// Safety guard: v2 content always includes the header row, so an
-	// "empty" render is header-only (zero data rows). A header-only
-	// render (catalog glitch, cloud bug) must not wipe the scale's
-	// last good product list.
-	if dataRowsText(resp.Content) == 0 && fileHasDataRows(l.DestPath) {
-		l.Logger.Warn("scalesync: refusing to overwrite PLU file containing data rows with header-only content; keeping last good file",
-			"path", l.DestPath, "entry_count", resp.EntryCount)
-		return
-	}
-
-	if err := config.WriteAtomic(l.DestPath, encoded, 0o644); err != nil {
-		l.Logger.Error("scalesync: write failed", "path", l.DestPath, "err", err.Error())
-		return
-	}
-	l.lastSHA256 = gotSHA
-
-	l.Logger.Info("scalesync: PLU file updated",
-		"path", l.DestPath,
-		"bytes", len(encoded),
-		"entry_count", resp.EntryCount,
-		"sha256", gotSHA,
-		"generated_count", len(resp.Generated),
-		"skipped_count", len(resp.Skipped),
-	)
 	// Per-entry skip reasons are data-quality signals the retailer can
 	// act on (e.g. a weighed product missing a price). Logged only when
 	// content actually changed, so a stable catalog doesn't repeat the
@@ -251,6 +259,44 @@ func (l *Loop) process(resp *cloud.ScalePLUFileResponse) {
 		l.Logger.Warn("scalesync: product skipped in PLU file",
 			"product_id", s.ProductID, "reason", s.Reason)
 	}
+}
+
+// place mirrors the content to one path and says whether it wrote there.
+func (l *Loop) place(path string, encoded []byte, gotSHA string, resp *cloud.ScalePLUFileResponse) bool {
+	// Dedupe: identical content already on disk → nothing to do. The
+	// file-exists check heals the case where someone deleted PLU.txt
+	// between ticks — the hash matches but the file must come back.
+	if gotSHA == l.lastSHA256[path] && fileExists(path) {
+		l.Logger.Debug("scalesync: content unchanged; skipping write",
+			"path", path, "sha256", gotSHA, "entry_count", resp.EntryCount)
+		return false
+	}
+
+	// Safety guard: v2 content always includes the header row, so an
+	// "empty" render is header-only (zero data rows). A header-only
+	// render (catalog glitch, cloud bug) must not wipe the scale's
+	// last good product list.
+	if dataRowsText(resp.Content) == 0 && fileHasDataRows(path) {
+		l.Logger.Warn("scalesync: refusing to overwrite PLU file containing data rows with header-only content; keeping last good file",
+			"path", path, "entry_count", resp.EntryCount)
+		return false
+	}
+
+	if err := config.WriteAtomic(path, encoded, 0o644); err != nil {
+		l.Logger.Error("scalesync: write failed", "path", path, "err", err.Error())
+		return false
+	}
+	l.remember(path, gotSHA)
+
+	l.Logger.Info("scalesync: PLU file updated",
+		"path", path,
+		"bytes", len(encoded),
+		"entry_count", resp.EntryCount,
+		"sha256", gotSHA,
+		"generated_count", len(resp.Generated),
+		"skipped_count", len(resp.Skipped),
+	)
+	return true
 }
 
 // encodeUTF16LEBOM transcodes text to the exact bytes LINK69 expects

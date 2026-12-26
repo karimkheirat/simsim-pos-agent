@@ -135,8 +135,8 @@ func TestTick_WritesFetchedContent(t *testing.T) {
 		t.Errorf("file bytes = %x..., want encoded UTF-16LE+BOM (%d bytes, got %d)",
 			got[:min(8, len(got))], len(want), len(got))
 	}
-	if l.lastSHA256 != hashHex(want) {
-		t.Errorf("lastSHA256 = %q not updated to encoded-bytes hash", l.lastSHA256)
+	if l.lastSHA256[dest] != hashHex(want) {
+		t.Errorf("lastSHA256 = %q not updated to encoded-bytes hash", l.lastSHA256[dest])
 	}
 }
 
@@ -233,8 +233,8 @@ func TestTick_HeaderOnlyContent_NeverClobbersFileWithDataRows(t *testing.T) {
 	}
 	// The guard must not poison the dedupe hash — a later good render
 	// with the ORIGINAL content must still dedupe correctly.
-	if l.lastSHA256 != hashHex(encodeUTF16LEBOM(sampleContent)) {
-		t.Errorf("lastSHA256 = %q, want hash of last good encoded content", l.lastSHA256)
+	if l.lastSHA256[dest] != hashHex(encodeUTF16LEBOM(sampleContent)) {
+		t.Errorf("lastSHA256 = %q, want hash of last good encoded content", l.lastSHA256[dest])
 	}
 }
 
@@ -521,5 +521,52 @@ func TestRun_StopsOnContextCancel(t *testing.T) {
 	}
 	if s.calls.Load() < 2 {
 		t.Errorf("Run polled %d times in 150ms at 10ms interval, want >= 2", s.calls.Load())
+	}
+}
+
+// ── The folder it had before (0.3.19) ─────────────────────────────────
+
+func TestTick_KeepsTheFileInBothFolders(t *testing.T) {
+	s := newPLUServer(t, func(w http.ResponseWriter) {
+		okEnvelope(w, pluData(sampleContent, nil))
+	})
+	l, dest, _ := newLoop(t, s)
+	before := filepath.Join(t.TempDir(), "before", "PLU.txt")
+	l.AlsoPaths = []string{before}
+	l.tick(context.Background())
+
+	want := encodeUTF16LEBOM(sampleContent)
+	for _, path := range []string{dest, before} {
+		got, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("%s: %v", path, err)
+		}
+	}
+	// Each heals by itself.
+	if err := os.Remove(before); err != nil {
+		t.Fatal(err)
+	}
+	l.tick(context.Background())
+	if !fileExists(before) {
+		t.Fatal("the folder it had before must get its file back")
+	}
+}
+
+func TestTick_AScaleAlreadyConnectedIsNeverStoppedByTheNewFolder(t *testing.T) {
+	s := newPLUServer(t, func(w http.ResponseWriter) {
+		okEnvelope(w, pluData(sampleContent, nil))
+	})
+	l, _, _ := newLoop(t, s)
+	// The new folder cannot be made: a plain file stands in its place.
+	blocked := filepath.Join(t.TempDir(), "blocked")
+	if err := os.WriteFile(blocked, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l.DestPath = filepath.Join(blocked, "balance", "PLU.txt")
+	before := filepath.Join(t.TempDir(), "PLU.txt")
+	l.AlsoPaths = []string{before}
+	l.tick(context.Background())
+	if !fileExists(before) {
+		t.Fatal("the scale connected before must still get its prices")
 	}
 }

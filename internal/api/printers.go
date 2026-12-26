@@ -11,6 +11,10 @@ import (
 type printersResponse struct {
 	Printers any    `json:"printers"`
 	Current  string `json:"current"`
+	// How receipts are laid out on it now. Their presence also tells the web
+	// app that POST /printer takes them (0.3.19 and later).
+	PaperWidthMM int    `json:"paper_width_mm"`
+	Language     string `json:"language"`
 }
 
 // handlePrinters lists the printers for the web app's first setup (simsim
@@ -29,11 +33,29 @@ func (s *Server) handlePrinters(w http.ResponseWriter, _ *http.Request) {
 	if s.receiptPrinter != nil {
 		current = s.receiptPrinter.Name()
 	}
-	writeOK(w, printersResponse{Printers: list, Current: current})
+	paper, language := s.cfg.PaperWidthMM, s.cfg.ReceiptPrinterLanguage
+	if paper == 0 {
+		paper = 80
+	}
+	if language == "" {
+		language = "escpos"
+	}
+	writeOK(w, printersResponse{Printers: list, Current: current, PaperWidthMM: paper, Language: language})
 }
 
-type choosePrinterRequest struct {
-	Name string `json:"name"`
+// PrinterChoice is what the shop settled for its receipt printer: which one,
+// the width of its paper and the command language it understands. A zero width
+// or an empty language leaves that setting as it is.
+type PrinterChoice struct {
+	Name         string `json:"name"`
+	PaperWidthMM int    `json:"paper_width_mm"`
+	Language     string `json:"language"`
+}
+
+func (c PrinterChoice) valid() bool {
+	paper := c.PaperWidthMM == 0 || c.PaperWidthMM == 58 || c.PaperWidthMM == 80
+	language := c.Language == "" || c.Language == "escpos" || c.Language == "tspl"
+	return paper && language
 }
 
 // handleChoosePrinter records the shop's pick and restarts the agent so it
@@ -44,9 +66,13 @@ func (s *Server) handleChoosePrinter(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, CodePrinterChoiceUnavailable, "printer choice unavailable")
 		return
 	}
-	var req choosePrinterRequest
+	var req PrinterChoice
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil || strings.TrimSpace(req.Name) == "" {
 		writeError(w, http.StatusBadRequest, CodePrinterUnknown, "a printer name is required")
+		return
+	}
+	if !req.valid() {
+		writeError(w, http.StatusBadRequest, CodePrinterSettingInvalid, "paper_width_mm is 58 or 80, language is escpos or tspl")
 		return
 	}
 	list, err := s.cfg.ListPrinters()
@@ -65,7 +91,7 @@ func (s *Server) handleChoosePrinter(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, CodePrinterUnknown, "not a printer Windows lists")
 		return
 	}
-	if err := s.cfg.ChooseReceiptPrinter(req.Name); err != nil {
+	if err := s.cfg.ChooseReceiptPrinter(req); err != nil {
 		writeError(w, http.StatusInternalServerError, CodeInternal, err.Error())
 		return
 	}

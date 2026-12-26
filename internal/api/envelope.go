@@ -89,6 +89,7 @@ const (
 	CodePrinterListUnavailable   = "PRINTER_LIST_UNAVAILABLE"
 	CodePrinterChoiceUnavailable = "PRINTER_CHOICE_UNAVAILABLE"
 	CodePrinterUnknown           = "PRINTER_UNKNOWN"
+	CodePrinterSettingInvalid    = "PRINTER_SETTING_INVALID"
 	// The four JWT-verification failure codes. The requireAuth middleware
 	// maps jwt.ErrMalformed → JWT_INVALID, jwt.ErrBadSignature →
 	// SIGNATURE_INVALID, jwt.ErrExpired → JWT_EXPIRED, and does the

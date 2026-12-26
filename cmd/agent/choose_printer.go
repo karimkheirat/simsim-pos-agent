@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/karimkheirat/simsim-pos-agent/internal/api"
 	"github.com/karimkheirat/simsim-pos-agent/internal/config"
 )
 
@@ -25,14 +26,28 @@ var restartForPrinter func()
 // first setup (simsim États G 14) into config.json — both the receipt field
 // and the legacy one, as `write-config --printer` does — then restarts so the
 // new printer is the one used.
-func chooseReceiptPrinter(name string) error {
+//
+// The paper width and the command language come with it when the shop settled
+// them; one that is not given stays as it was.
+func chooseReceiptPrinter(choice api.PrinterChoice) error {
 	cfg, err := config.Load(activeConfigPath)
 	if err != nil && !errors.Is(err, config.ErrConfigMissing) {
 		return fmt.Errorf("load config: %w", err)
 	}
 	config.Upgrade(&cfg)
-	cfg.PrinterName = name
-	cfg.ReceiptPrinterName = name
+	cfg.PrinterName = choice.Name
+	cfg.ReceiptPrinterName = choice.Name
+	if choice.PaperWidthMM != 0 && choice.PaperWidthMM != cfg.PaperWidthMM {
+		cfg.PaperWidthMM = choice.PaperWidthMM
+		// A calibrated width belonged to the other paper: derive it again.
+		cfg.ReceiptWidthDots = 0
+	}
+	if choice.Language != "" {
+		cfg.ReceiptPrinterLanguage = choice.Language
+	}
+	if err := config.Validate(cfg); err != nil {
+		return err
+	}
 	raw, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err
